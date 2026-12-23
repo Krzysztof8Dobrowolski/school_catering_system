@@ -1,0 +1,613 @@
+{% extends "base.html" %}
+{% block content %}
+<!-- LISTA DZIENNA DLA KUCHNI I STOŁÓWKI (JEDZĄ / NIE JEDZĄ / DRUK A4 & CSV) -->
+<div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 mb-6">
+    <div class="flex flex-wrap justify-between items-start gap-3 mb-4 pb-3 border-b">
+        <div>
+            <h2 class="font-bold text-lg text-slate-900">🍳 Lista uczniów do wydania i niejedzących (WFO)</h2>
+            <p class="text-xs text-slate-500">
+                Wybierz dzień i szkołę, sprawdź kto je, a kto nie je (lub ma blokadę po 3. dniu miesiąca), i wydrukuj
+                gotową tabelę na A4 albo pobierz CSV do darmowego LibreOffice Calc.
+            </p>
+        </div>
+        <div class="flex flex-wrap gap-2 text-xs sm:text-sm">
+            <span class="bg-emerald-100 text-emerald-900 font-bold px-3 py-1.5 rounded-lg">
+                Dziś ({{ today.strftime('%d.%m') }}): {{ total_today_active }} szt.
+            </span>
+            <span class="bg-blue-100 text-blue-900 font-bold px-3 py-1.5 rounded-lg">
+                Jutro ({{ tomorrow.strftime('%d.%m') }}): {{ total_tomorrow_active }} szt.
+            </span>
+        </div>
+    </div>
+
+    <!-- Pasek wyboru dnia, szkoły i przycisków Drukuj / Pobierz CSV -->
+    <div
+        class="flex flex-wrap justify-between items-center gap-3 mb-4 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+        <div class="flex flex-wrap items-center gap-2">
+            <a href="{{ url_for('wfo_dashboard', ym=current_ym, school_id=selected_school_id, list_date=prev_list_date) }}"
+                class="px-2.5 py-1.5 rounded-lg bg-white border hover:bg-slate-100 text-xs font-semibold">← Poprzedni
+                dzień</a>
+            <a href="{{ url_for('wfo_dashboard', ym=current_ym, school_id=selected_school_id, list_date=today.isoformat()) }}"
+                class="px-2.5 py-1.5 rounded-lg text-xs font-semibold {% if list_date == today %}bg-emerald-700 text-white{% else %}bg-emerald-50 text-emerald-800 border border-emerald-200{% endif %}">Dziś</a>
+            <a href="{{ url_for('wfo_dashboard', ym=current_ym, school_id=selected_school_id, list_date=tomorrow.isoformat()) }}"
+                class="px-2.5 py-1.5 rounded-lg text-xs font-semibold {% if list_date == tomorrow %}bg-blue-700 text-white{% else %}bg-blue-50 text-blue-800 border border-blue-200{% endif %}">Jutro</a>
+            <a href="{{ url_for('wfo_dashboard', ym=current_ym, school_id=selected_school_id, list_date=next_list_date) }}"
+                class="px-2.5 py-1.5 rounded-lg bg-white border hover:bg-slate-100 text-xs font-semibold">Następny dzień
+                →</a>
+
+            <form method="GET" action="{{ url_for('wfo_dashboard') }}"
+                class="inline-flex flex-wrap items-center gap-1.5 ml-1">
+                <input type="hidden" name="ym" value="{{ current_ym }}">
+                <input type="date" name="list_date" value="{{ list_date.isoformat() }}" onchange="this.form.submit()"
+                    class="border rounded-lg px-2 py-1 text-xs bg-white">
+                <select name="school_id" onchange="this.form.submit()"
+                    class="border rounded-lg px-2 py-1 text-xs bg-white">
+                    <option value="all" {% if selected_school_id=='all' %}selected{% endif %}>Wszystkie szkoły</option>
+                    {% for sch in schools %}
+                    <option value="{{ sch.id }}" {% if selected_school_id==sch.id|string %}selected{% endif %}>{{
+                        sch.name }}</option>
+                    {% endfor %}
+                </select>
+            </form>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+            <a href="{{ url_for('wfo_print_list', date=list_date.isoformat(), school_id=selected_school_id, include_absent='1') }}"
+                target="_blank"
+                class="bg-slate-900 hover:bg-black text-white font-bold px-4 py-2 rounded-lg text-xs sm:text-sm shadow-sm">
+                🖨️ Drukuj listę (A4 / PDF)
+            </a>
+            <a href="{{ url_for('wfo_export_csv', date=list_date.isoformat(), school_id=selected_school_id, include_absent='1') }}"
+                class="bg-emerald-700 hover:bg-emerald-800 text-white font-bold px-3.5 py-2 rounded-lg text-xs sm:text-sm shadow-sm">
+                📥 Pobierz CSV (LibreOffice)
+            </a>
+        </div>
+    </div>
+
+    <!-- Podsumowanie wybranego dnia -->
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <div class="text-sm font-extrabold text-slate-900">
+            Dzień: {{ list_date.strftime('%d.%m.%Y') }} ({{ list_weekday }})
+        </div>
+        <div class="flex flex-wrap gap-2 text-xs font-bold">
+            <span class="bg-emerald-100 text-emerald-800 px-2.5 py-1 rounded-full">✅ Jedzą: {{ daily_data.total_active
+                }}</span>
+            <span class="bg-red-600 text-white px-2.5 py-1 rounded-full">🚫 Nie wydawać (brak wpłaty): {{
+                daily_data.total_blocked }}</span>
+            <span class="bg-slate-200 text-slate-800 px-2.5 py-1 rounded-full">ℹ️ Nie jedzą (odwołane / wycieczka): {{
+                daily_data.total_absent }}</span>
+        </div>
+    </div>
+
+    {% if list_date.weekday() >= 5 %}
+    <div class="bg-slate-50 border border-slate-200 rounded-xl p-6 text-center text-sm text-slate-600">
+        Wybrany dzień to weekend ({{ list_weekday }}) — obiady nie są wydawane.
+    </div>
+    {% else %}
+    <div class="space-y-4">
+        {% for entry in daily_data.schools_lists %}
+        <div class="border rounded-xl p-4 bg-slate-50/70">
+            <div class="flex flex-wrap justify-between items-center gap-2 pb-2.5 mb-3 border-b">
+                <div>
+                    <span class="font-extrabold text-base text-slate-900">🏫 {{ entry.school.name }}</span>
+                    {% if entry.school.address %}<span class="text-xs text-slate-500 ml-1">({{ entry.school.address
+                        }})</span>{% endif %}
+                </div>
+                <div class="flex flex-wrap items-center gap-2 text-xs">
+                    <span class="bg-emerald-100 text-emerald-900 font-bold px-2 py-0.5 rounded-full">Jedzą: {{
+                        entry.active|length }}</span>
+                    <span class="bg-red-100 text-red-900 font-bold px-2 py-0.5 rounded-full">Blokada: {{
+                        entry.blocked|length }}</span>
+                    <span class="bg-slate-200 text-slate-800 font-bold px-2 py-0.5 rounded-full">Nie jedzą: {{
+                        entry.absent|length }}</span>
+                    <a href="{{ url_for('wfo_print_list', date=list_date.isoformat(), school_id=entry.school.id, include_absent='1') }}"
+                        target="_blank"
+                        class="bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 font-semibold px-2.5 py-0.5 rounded-full">
+                        🖨️ Drukuj tylko tę szkołę
+                    </a>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-3 text-xs">
+                <!-- 1. Lista osób, które JEDZĄ -->
+                <div class="bg-white border border-emerald-200 rounded-lg overflow-hidden">
+                    <div class="bg-emerald-50 text-emerald-900 font-bold px-3 py-2 border-b border-emerald-200">
+                        ✅ JEDZĄ — WYDAĆ OBIAD ({{ entry.active|length }})
+                    </div>
+                    {% if entry.active %}
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="border-b bg-slate-50 text-slate-500">
+                                <th class="p-2 w-10">Lp.</th>
+                                <th class="p-2 w-16">Klasa</th>
+                                <th class="p-2">Imię i nazwisko</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for row in entry.active %}
+                            <tr class="border-b last:border-b-0">
+                                <td class="p-2 text-slate-500">{{ loop.index }}.</td>
+                                <td class="p-2 font-bold">{{ row.class_norm }}</td>
+                                <td class="p-2 font-semibold text-slate-900">{{ row.child.full_name }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                    {% else %}
+                    <div class="p-3 text-slate-400">Brak uczniów z aktywnym obiadem w tym dniu.</div>
+                    {% endif %}
+                </div>
+
+                <!-- 2. Lista osób, które NIE JEDZĄ (blokada + odwołane/wycieczka) -->
+                <div class="space-y-3">
+                    <div class="bg-white border border-red-300 rounded-lg overflow-hidden">
+                        <div class="bg-red-50 text-red-900 font-bold px-3 py-2 border-b border-red-300">
+                            🚫 NIE WYDAWAĆ — BRAK WPŁATY ({{ entry.blocked|length }})
+                        </div>
+                        {% if entry.blocked %}
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="border-b bg-red-50/40 text-red-800">
+                                    <th class="p-2 w-16">Klasa</th>
+                                    <th class="p-2">Imię i nazwisko</th>
+                                    <th class="p-2">Powód</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for row in entry.blocked %}
+                                <tr class="border-b last:border-b-0 bg-red-50/30 text-red-950">
+                                    <td class="p-2 font-bold">{{ row.class_norm }}</td>
+                                    <td class="p-2 font-bold">{{ row.child.full_name }}</td>
+                                    <td class="p-2">{{ row.reason }}</td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                        {% else %}
+                        <div class="p-3 text-slate-400">Brak zablokowanych uczniów.</div>
+                        {% endif %}
+                    </div>
+
+                    <div class="bg-white border border-slate-300 rounded-lg overflow-hidden">
+                        <div class="bg-slate-100 text-slate-800 font-bold px-3 py-2 border-b border-slate-300">
+                            ℹ️ NIE JEDZĄ — ODWOŁANE / WYCIECZKA ({{ entry.absent|length }})
+                        </div>
+                        {% if entry.absent %}
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="border-b bg-slate-50 text-slate-500">
+                                    <th class="p-2 w-16">Klasa</th>
+                                    <th class="p-2">Imię i nazwisko</th>
+                                    <th class="p-2">Powód</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for row in entry.absent %}
+                                <tr class="border-b last:border-b-0">
+                                    <td class="p-2 font-bold">{{ row.class_norm }}</td>
+                                    <td class="p-2 font-semibold text-slate-800">{{ row.child.full_name }}</td>
+                                    <td class="p-2 text-slate-600">{{ row.reason }}</td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                        {% else %}
+                        <div class="p-3 text-slate-400">Brak odwołanych obiadów i wykluczeń.</div>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+        {% else %}
+        <div class="bg-slate-50 border rounded-xl p-6 text-center text-sm text-slate-500">
+            Brak szkół w systemie. Dodaj pierwszą placówkę poniżej.
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+</div>
+
+<!-- PRZEŁĄCZNIK ANALIZOWANEGO MIESIĄCA -->
+<div
+    class="bg-white p-4 rounded-xl shadow-sm border border-slate-200 mb-6 flex flex-wrap justify-between items-center gap-3">
+    <a href="{{ url_for('wfo_dashboard', ym=prev_ym, school_id=selected_school_id, list_date=list_date.isoformat()) }}"
+        class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-sm font-medium">
+        ← Poprzedni miesiąc
+    </a>
+    <div class="text-center">
+        <span class="text-xs text-slate-500 block">Analiza finansowa i obiadów za miesiąc</span>
+        <span class="text-xl font-extrabold text-slate-800">{{ month_label }}</span>
+        <span class="text-xs text-emerald-700 font-semibold block">
+            Wykorzystano: {{ total_month_meals }} obiadów ({{ "%.2f"|format(total_month_value) }} zł) • Zaksięgowane
+            wpłaty: {{ "%.2f"|format(total_month_paid) }} zł
+        </span>
+    </div>
+    <a href="{{ url_for('wfo_dashboard', ym=next_ym, school_id=selected_school_id, list_date=list_date.isoformat()) }}"
+        class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-sm font-medium">
+        Następny miesiąc →
+    </a>
+</div>
+
+<!-- ZARZĄDZANIE OBSŁUGIWANĄ LISTĄ SZKÓŁ (BEZ KONT LOGOWANIA) -->
+<div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 mb-6">
+    <h2 class="font-bold text-base mb-1">🏫 Obsługiwane szkoły</h2>
+    <p class="text-xs text-slate-500 mb-3">Dodaj szkołę, aby rodzice mogli ją wybierać z kafelków podczas przypisywania
+        dziecka. Całą listę posiłków generujesz i drukujesz z panelu WFO powyżej.</p>
+
+    <form method="POST" action="{{ url_for('wfo_add_school') }}" class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
+        <input type="hidden" name="ym" value="{{ current_ym }}">
+        <input type="text" name="name" placeholder="Nazwa szkoły (np. SP nr 3)" required
+            class="border rounded-lg px-3 py-2 text-sm">
+        <input type="text" name="address" placeholder="Adres / miejscowość (opcjonalnie)"
+            class="border rounded-lg px-3 py-2 text-sm">
+        <button type="submit"
+            class="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg px-4 py-2 text-sm">
+            + Dodaj nową szkołę
+        </button>
+    </form>
+
+    <div class="space-y-2">
+        {% for sch in schools %}
+        <div class="flex flex-wrap justify-between items-center gap-2 border rounded-xl px-4 py-3 bg-slate-50/70">
+            <div>
+                <strong class="text-slate-900">{{ sch.name }}</strong>
+                {% if sch.address %}<span class="text-xs text-slate-500">({{ sch.address }})</span>{% endif %}
+                <span class="text-xs text-emerald-700 font-semibold ml-2">• zapisanych dzieci: {{ sch.children|length
+                    }}</span>
+            </div>
+            {% if not sch.children %}
+            <form method="POST" action="{{ url_for('wfo_delete_school') }}" data-school-name="{{ sch.name }}"
+                onsubmit="return confirm('Usunąć szkołę ' + this.dataset.schoolName + '?');">
+                <input type="hidden" name="school_id" value="{{ sch.id }}">
+                <input type="hidden" name="ym" value="{{ current_ym }}">
+                <button type="submit" class="text-xs text-red-600 hover:text-red-800 font-bold underline">Usuń
+                    szkołę</button>
+            </form>
+            {% endif %}
+        </div>
+        {% else %}
+        <p class="text-xs text-slate-400">Brak dodanych szkół.</p>
+        {% endfor %}
+    </div>
+</div>
+
+<!-- DNI WOLNE I TRYB WYJĄTKÓW WFO (CAŁA SZKOŁA LUB WYBRANE KLASY, TAKŻE NA DZISIAJ) -->
+<div class="bg-white p-5 rounded-xl shadow-sm border-2 border-amber-300 mb-6">
+    <h2 class="font-bold text-base mb-1">📅 Dni wolne, wycieczki i WYJĄTKI WFO (bez limitu godz. 22:00)</h2>
+    <p class="text-xs text-slate-600 mb-4">
+        Jako właściciel (WFO) możesz wyłączyć obiady dla <strong>wszystkich szkół</strong>, <strong>całej jednej
+            placówki</strong> albo <strong>tylko wybranych klas</strong> (np. <code>5B, 5C</code>).
+        W nagłej sytuacji możesz skasować również <strong>dzień dzisiejszy lub wsteczny</strong> — system oznaczy go
+        jako <strong>WYJĄTEK WFO</strong> i automatycznie zaliczy nadpłatę rodzicom.
+    </p>
+
+    <form method="POST" action="{{ url_for('wfo_add_holiday') }}" class="space-y-3 mb-5">
+        <input type="hidden" name="ym" value="{{ current_ym }}">
+        <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+            <div>
+                <label class="block text-xs text-slate-500 mb-1">Od dnia</label>
+                <input type="date" name="date_from" required class="w-full border rounded-lg px-3 py-2 text-sm">
+            </div>
+            <div>
+                <label class="block text-xs text-slate-500 mb-1">Do dnia (opcjonalnie)</label>
+                <input type="date" name="date_to" class="w-full border rounded-lg px-3 py-2 text-sm">
+            </div>
+            <div>
+                <label class="block text-xs text-slate-500 mb-1">Placówka</label>
+                <select name="school_id" id="wfo-holiday-school" onchange="updateWfoClassBox()"
+                    class="w-full border rounded-lg px-3 py-2 text-sm bg-white">
+                    <option value="all">Wszystkie szkoły (globalnie)</option>
+                    {% for sch in schools %}
+                    <option value="{{ sch.id }}">{{ sch.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div>
+                <label class="block text-xs text-slate-500 mb-1">Powód</label>
+                <input type="text" name="description" placeholder="np. Wycieczka, awaria kuchni" required
+                    class="w-full border rounded-lg px-3 py-2 text-sm">
+            </div>
+        </div>
+
+        <div id="wfo-scope-box" class="hidden bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-2.5">
+            <div class="flex flex-wrap gap-4 text-xs font-bold">
+                <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input type="radio" name="holiday_scope" value="whole_school" checked
+                        onchange="updateWfoClassBox()">
+                    Cała wybrana szkoła
+                </label>
+                <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input type="radio" name="holiday_scope" value="selected_classes" onchange="updateWfoClassBox()">
+                    Tylko wybrane klasy w tej szkole
+                </label>
+            </div>
+
+            <div id="wfo-classes-area" class="hidden space-y-2 pt-2 border-t">
+                <div id="wfo-class-checkboxes" class="flex flex-wrap gap-2"></div>
+                <div>
+                    <label class="block text-[11px] text-slate-500 mb-1">Lub wpisz klasy po przecinku:</label>
+                    <input type="text" name="extra_classes" placeholder="np. 5B, 5C"
+                        class="w-full sm:w-64 border rounded-lg px-2.5 py-1 text-xs bg-white uppercase">
+                </div>
+            </div>
+        </div>
+
+        <button type="submit" class="bg-sky-600 hover:bg-sky-700 text-white font-bold rounded-lg px-5 py-2 text-sm">
+            + Dodaj wykluczenie / wyjątek WFO
+        </button>
+    </form>
+
+    {% if holidays %}
+    <div class="flex flex-wrap gap-2">
+        {% for h in holidays %}
+        <form method="POST" action="{{ url_for('wfo_delete_holiday') }}"
+            class="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs border
+              {% if h.is_exception %}bg-amber-50 border-amber-400 text-amber-950{% else %}bg-sky-50 border-sky-200 text-sky-900{% endif %}">
+            <input type="hidden" name="holiday_id" value="{{ h.id }}">
+            <input type="hidden" name="ym" value="{{ current_ym }}">
+            <span title="Dodane przez: {{ h.created_by }}">
+                <strong>{{ h.holiday_date.strftime('%d.%m.%Y') }}</strong> — {{ h.description }}
+                ({% if not h.school %}Wszystkie szkoły{% elif h.school_class %}{{ h.school.name }} — kl. {{
+                h.school_class }}{% else %}{{ h.school.name }} (cała szkoła){% endif %})
+                {% if h.is_exception %}<strong class="text-red-700">[WYJĄTEK WFO]</strong>{% endif %}
+            </span>
+            <button type="submit" class="text-red-600 hover:text-red-800 font-bold" title="Usuń wykluczenie">✕</button>
+        </form>
+        {% endfor %}
+    </div>
+    {% endif %}
+</div>
+
+<!-- KONTROLA WPŁAT I DŁUŻNIKÓW -->
+<div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 mb-6">
+    <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
+        <div>
+            <h2 class="font-bold text-lg">💰 Kontrola wpłat i rozliczeń — {{ month_label }}</h2>
+            <p class="text-xs text-slate-500">Konta bez pełnej wpłaty są podświetlone na czerwono, a po 3. dniu miesiąca
+                obiady są automatycznie wstrzymane.</p>
+        </div>
+        <form method="POST" action="{{ url_for('wfo_send_billing') }}">
+            <input type="hidden" name="ym" value="{{ current_ym }}">
+            <button type="submit"
+                class="bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold px-4 py-2 rounded-lg">
+                ✉️ Wyślij rozliczenia e-mail
+            </button>
+        </form>
+    </div>
+
+    <div class="overflow-x-auto">
+        <table class="w-full text-left text-xs sm:text-sm border-collapse">
+            <thead>
+                <tr class="border-b bg-slate-50 text-slate-600">
+                    <th class="p-2.5">Rodzic i dzieci</th>
+                    <th class="p-2.5">Status płatności</th>
+                    <th class="p-2.5">Wpłata za {{ month_label }} (zł)</th>
+                    <th class="p-2.5">Należność</th>
+                    <th class="p-2.5">Nadpłata</th>
+                    <th class="p-2.5 text-blue-700">Do zapłaty na kolejny mies.</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in parents_ledgers %}
+                <tr
+                    class="border-b {% if not row.ledger.is_paid %}bg-red-50/90 text-red-950{% else %}hover:bg-slate-50{% endif %}">
+                    <td class="p-2.5">
+                        <div class="font-bold {% if not row.ledger.is_paid %}text-red-700{% endif %}">{{
+                            row.parent.email }}</div>
+                        <div class="text-xs text-slate-600">{{ row.children_names }}</div>
+                    </td>
+                    <td class="p-2.5">
+                        {% if row.ledger.is_paid %}
+                        <span
+                            class="inline-block bg-emerald-100 text-emerald-800 text-xs font-bold px-2.5 py-1 rounded-full">✅
+                            OPŁACONE</span>
+                        {% elif row.ledger.is_blocked_now %}
+                        <span class="inline-block bg-red-600 text-white text-xs font-bold px-2.5 py-1 rounded-full">🚫
+                            BLOKADA (brak {{ "%.2f"|format(row.ledger.debt_current) }} zł)</span>
+                        {% else %}
+                        <span
+                            class="inline-block bg-red-100 text-red-800 border border-red-300 text-xs font-bold px-2.5 py-1 rounded-full">⚠️
+                            BRAK WPŁATY ({{ "%.2f"|format(row.ledger.debt_current) }} zł)</span>
+                        {% endif %}
+                    </td>
+                    <td class="p-2.5">
+                        <form method="POST" action="{{ url_for('wfo_save_payment') }}"
+                            class="flex items-center gap-1.5">
+                            <input type="hidden" name="parent_id" value="{{ row.parent.id }}">
+                            <input type="hidden" name="ym" value="{{ current_ym }}">
+                            <input type="text" name="paid_amount" value="{{ '%.2f'|format(row.ledger.paid_current) }}"
+                                class="w-24 border rounded px-2 py-1 text-xs font-mono bg-white">
+                            <button type="submit"
+                                class="bg-slate-800 hover:bg-slate-900 text-white px-2.5 py-1 rounded text-xs font-semibold">Zapisz</button>
+                        </form>
+                    </td>
+                    <td class="p-2.5">
+                        <span class="font-medium">{{ "%.2f"|format(row.ledger.eaten_cost_current) }} zł</span>
+                        <span class="text-xs text-slate-500 block">({{ row.ledger.eaten_count_current }} szt.)</span>
+                    </td>
+                    <td class="p-2.5 font-bold text-emerald-700">{{ "%.2f"|format(row.ledger.end_balance if
+                        row.ledger.end_balance > 0 else 0) }} zł</td>
+                    <td class="p-2.5 font-extrabold text-blue-700 text-base">{{ "%.2f"|format(row.ledger.to_pay_next) }}
+                        zł</td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="6" class="p-4 text-center text-slate-400">Brak zarejestrowanych rodziców.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- AUTOMATYCZNE PRZYPOMNIENIA I PONAGLENIA -->
+<div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 mb-6">
+    <h2 class="font-bold text-base mb-1">🔔 Automatyczne przypomnienia i ponaglenia e-mail</h2>
+    <p class="text-xs text-slate-600 mb-3">
+        <strong>Dzień 1</strong> — brak maila • <strong>Dzień 2</strong> — przypomnienie • <strong>Dzień 3</strong> —
+        pilne ponaglenie (ostrzeżenie o blokadzie) • <strong>Dzień 4+</strong> — informacja o blokadzie z linkiem.
+    </p>
+    <div class="flex flex-wrap gap-2 items-center">
+        <form method="POST" action="{{ url_for('wfo_send_reminders') }}">
+            <input type="hidden" name="ym" value="{{ current_ym }}">
+            <button type="submit"
+                class="bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold px-3.5 py-2 rounded-lg">▶️
+                Wyślij na dzisiaj</button>
+        </form>
+        <form method="POST" action="{{ url_for('wfo_send_reminders') }}">
+            <input type="hidden" name="ym" value="{{ current_ym }}">
+            <input type="hidden" name="simulated_day" value="2">
+            <button type="submit"
+                class="bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-xs font-semibold px-3 py-2 rounded-lg">Testuj
+                2. dzień</button>
+        </form>
+        <form method="POST" action="{{ url_for('wfo_send_reminders') }}">
+            <input type="hidden" name="ym" value="{{ current_ym }}">
+            <input type="hidden" name="simulated_day" value="3">
+            <button type="submit"
+                class="bg-orange-100 hover:bg-orange-200 text-orange-900 border border-orange-300 text-xs font-semibold px-3 py-2 rounded-lg">Testuj
+                3. dzień</button>
+        </form>
+        <form method="POST" action="{{ url_for('wfo_send_reminders') }}">
+            <input type="hidden" name="ym" value="{{ current_ym }}">
+            <input type="hidden" name="simulated_day" value="4">
+            <button type="submit"
+                class="bg-red-100 hover:bg-red-200 text-red-900 border border-red-300 text-xs font-semibold px-3 py-2 rounded-lg">Testuj
+                4. dzień</button>
+        </form>
+    </div>
+</div>
+
+<!-- WYKAZ OBIADÓW PER DZIECKO Z FILTROWANIEM PO SZKOLE -->
+<div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 mb-6">
+    <div class="flex flex-wrap justify-between items-center gap-3 mb-3">
+        <h2 class="font-bold text-base">📋 Wykaz obiadów per dziecko — {{ month_label }}</h2>
+        <div class="flex flex-wrap gap-1.5 text-xs">
+            <a href="{{ url_for('wfo_dashboard', ym=current_ym, school_id='all', list_date=list_date.isoformat()) }}"
+                class="px-3 py-1 rounded-full font-semibold {% if selected_school_id == 'all' %}bg-emerald-700 text-white{% else %}bg-slate-100 text-slate-700{% endif %}">
+                Wszystkie szkoły
+            </a>
+            {% for sch in schools %}
+            <a href="{{ url_for('wfo_dashboard', ym=current_ym, school_id=sch.id, list_date=list_date.isoformat()) }}"
+                class="px-3 py-1 rounded-full font-semibold {% if selected_school_id == sch.id|string %}bg-emerald-700 text-white{% else %}bg-slate-100 text-slate-700{% endif %}">
+                {{ sch.name }}
+            </a>
+            {% endfor %}
+        </div>
+    </div>
+
+    <div class="overflow-x-auto">
+        <table class="w-full text-left text-sm border-collapse">
+            <thead>
+                <tr class="border-b bg-slate-50 text-slate-600">
+                    <th class="p-2.5">Dziecko</th>
+                    <th class="p-2.5">Szkoła</th>
+                    <th class="p-2.5">Klasa</th>
+                    <th class="p-2.5">Liczba</th>
+                    <th class="p-2.5">Wartość</th>
+                    <th class="p-2.5">Dni</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in children_monthly %}
+                <tr class="border-b {% if not row.is_paid %}bg-red-50/60{% else %}hover:bg-slate-50{% endif %}">
+                    <td class="p-2.5 font-medium">{{ row.child.full_name }}</td>
+                    <td class="p-2.5 text-xs font-semibold text-slate-700">{{ row.child.school.name }}</td>
+                    <td class="p-2.5">{{ row.child.school_class }}</td>
+                    <td class="p-2.5 font-semibold">{{ row.count }}</td>
+                    <td class="p-2.5 font-bold text-emerald-700">{{ "%.2f"|format(row.amount) }} zł</td>
+                    <td class="p-2.5 text-xs text-slate-500">{{ row.dates_list }}</td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="6" class="p-4 text-center text-slate-400">Brak dzieci dla wybranego filtra szkoły.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- REJESTR ZMIAN DANYCH DZIECI -->
+{% if audit_logs %}
+<div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 mb-6">
+    <h2 class="font-bold text-base mb-1">🛡️ Historia dodawania i poprawek danych dzieci</h2>
+    <p class="text-xs text-slate-500 mb-3">Każda korekta imienia, szkoły lub klasy wykonana przez rodzica jest
+        zapisywana poniżej.</p>
+    <ul class="text-xs text-slate-700 space-y-1 max-h-44 overflow-y-auto">
+        {% for log in audit_logs %}
+        <li>• <strong>{{ log.changed_at.strftime('%d.%m.%Y %H:%M') }}</strong> — {{ log.changed_by }}: {{
+            log.change_summary }}</li>
+        {% endfor %}
+    </ul>
+</div>
+{% endif %}
+
+<!-- USTAWIENIA ZAJAZDU -->
+<div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+    <h2 class="font-bold text-base mb-1">⚙️ Ustawienia Zajazdu (zmiana ceny obiadu i konta)</h2>
+    <p class="text-xs text-slate-500 mb-3">Zmiana ceny zaktualizuje stawkę dla aktualnie wybranego miesiąca (<strong>{{
+            month_label }}</strong>) oraz wszystkich przyszłych miesięcy.</p>
+    <form method="POST" action="{{ url_for('wfo_settings') }}" class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <input type="hidden" name="ym" value="{{ current_ym }}">
+        <div>
+            <label class="block text-xs text-slate-500 mb-1">Cena jednego obiadu (zł)</label>
+            <input type="text" name="meal_price" value="{{ '%.2f'|format(month_price) }}" required
+                class="w-full border rounded-lg px-3 py-2 text-sm">
+        </div>
+        <div>
+            <label class="block text-xs text-slate-500 mb-1">Numer konta awaryjnego</label>
+            <input type="text" name="bank_account" value="{{ setting.bank_account }}" required
+                class="w-full border rounded-lg px-3 py-2 text-sm">
+        </div>
+        <div class="flex items-end">
+            <button type="submit"
+                class="w-full bg-slate-800 hover:bg-slate-900 text-white font-semibold rounded-lg px-4 py-2 text-sm">
+                Zapisz ustawienia
+            </button>
+        </div>
+    </form>
+</div>
+
+<script>
+    const CLASSES_BY_SCHOOL = {{ classes_by_school | tojson }};
+
+    function updateWfoClassBox() {
+        const schoolId = document.getElementById('wfo-holiday-school').value;
+        const scopeBox = document.getElementById('wfo-scope-box');
+        const classesArea = document.getElementById('wfo-classes-area');
+        const cbContainer = document.getElementById('wfo-class-checkboxes');
+
+        if (schoolId === 'all') {
+            scopeBox.classList.add('hidden');
+            return;
+        }
+        scopeBox.classList.remove('hidden');
+
+        const scope = document.querySelector('input[name="holiday_scope"]:checked').value;
+        if (scope !== 'selected_classes') {
+            classesArea.classList.add('hidden');
+            return;
+        }
+        classesArea.classList.remove('hidden');
+        cbContainer.innerHTML = '';
+
+        const list = CLASSES_BY_SCHOOL[schoolId] || [];
+        if (!list.length) {
+            cbContainer.innerHTML = '<span class="text-xs text-slate-500">Brak zapisanych uczniów w tej szkole — wpisz klasy ręcznie poniżej.</span>';
+            return;
+        }
+        list.forEach(cls => {
+            const label = document.createElement('label');
+            label.className = 'inline-flex items-center gap-1.5 bg-white border border-slate-300 px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer';
+            const cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.name = 'classes';
+            cb.value = cls;
+            label.appendChild(cb);
+            label.appendChild(document.createTextNode('kl. ' + cls));
+            cbContainer.appendChild(label);
+        });
+    }
+</script>
+{% endblock %}

@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block content %}
+<div
+    class="max-w-2xl mx-auto bg-white p-6 rounded-xl shadow-sm border border-slate-200 space-y-4 text-sm text-slate-700">
+    <h1 class="text-xl font-extrabold text-slate-900">Regulamin zamawiania i rozliczania obiadów szkolnych — Zajazd</h1>
+
+    <p><strong>1. Zasady ogólne:</strong> Po założeniu konta i przypisaniu dziecka wszystkie dni nauki szkolnej (od
+        poniedziałku do piątku, z wyłączeniem dni wolnych zgłoszonych przez szkołę) są domyślnie zaznaczone jako dni, w
+        których dziecko korzysta z obiadu.</p>
+
+    <p><strong>2. Odwoływanie obiadów:</strong> Rodzic ma prawo odwołać obiad na wybrany dzień w panelu internetowym
+        najpóźniej <strong>do godziny 22:00 dnia poprzedzającego</strong>. Po tej godzinie zmiana jest zablokowana.</p>
+
+    <div class="bg-red-50 border-l-4 border-red-600 p-4 rounded-r-lg text-slate-900">
+        <strong>3. Terminy płatności, przypomnienia i automatyczna blokada wydawania obiadów:</strong><br>
+        <strong>Opłaty za obiady wnoszone są z góry za dany miesiąc. Ostateczny termin zaksięgowania wpłaty upływa 3.
+            dnia każdego miesiąca. Drugiego dnia miesiąca system wysyła przypomnienie o wpłacie, a trzeciego dnia pilne
+            ponaglenie. Jeżeli płatność nie wpłynie w ciągu 3 dni po 1. dniu miesiąca, system automatycznie blokuje
+            wydawanie obiadów dla dziecka od 4. dnia miesiąca do momentu opłacenia należności.</strong>
+    </div>
+
+    <p><strong>4. Nadpłaty:</strong> Kwota za prawidłowo odwołane obiady (zgłoszone przed godz. 22:00 dnia poprzedniego)
+        oraz dni wolne dla całej szkoły automatycznie przechodzi jako nadpłata na poczet kolejnego miesiąca,
+        pomniejszając kwotę następnej wpłaty.</p>
+
+    <p><strong>5. Ochrona danych osobowych:</strong> Dane rodzica (adres e-mail) oraz dziecka (imię, nazwisko,
+        szkoła/klasa) są przetwarzane wyłącznie w celu ewidencji i rozliczeń obiadów szkolnych przez firmę Zajazd. Dane
+        nie są wykorzystywane w celach marketingowych ani udostępniane podmiotom zewnętrznym (poza operatorem płatności
+        online w celu realizacji przelewu).</p>
+
+    <div class="pt-3 flex flex-wrap gap-3">
+        <button type="button" onclick="window.close()"
+            class="bg-emerald-700 hover:bg-emerald-800 text-white px-4 py-2 rounded-lg text-xs font-semibold">
+            ✕ Zamknij kartę regulaminu
+        </button>
+        <a href="{{ url_for('register') }}"
+            class="bg-slate-200 hover:bg-slate-300 text-slate-800 px-4 py-2 rounded-lg text-xs font-semibold">
+            Przejdź do formularza rejestracji
+        </a>
+    </div>
+</div>
+{% endblock %}

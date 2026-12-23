@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="max-w-md mx-auto bg-white p-6 rounded-xl shadow-md border border-slate-200 text-center">
+    <span class="inline-block bg-amber-100 text-amber-900 text-xs font-bold px-3 py-1 rounded-full mb-3">
+        BRAMKA PŁATNICZA (STRIPE / BLIK) — OCZEKIWANIE NA AUTORYZACJĘ
+    </span>
+    <h1 class="text-xl font-bold mb-1">Płatność za obiady szkolne</h1>
+    <p class="text-sm text-slate-500 mb-4">Miesiąc: <strong>{{ month_label }}</strong></p>
+
+    <div class="bg-slate-50 border rounded-xl p-4 mb-4">
+        <span class="text-xs text-slate-500 block">Kwota do zapłaty</span>
+        <span class="text-3xl font-extrabold text-slate-900">{{ "%.2f"|format(amount) }} zł</span>
+    </div>
+
+    <p class="text-xs text-slate-500 mb-4">
+        Wpłata zostanie zaksięgowana <strong>dopiero po zatwierdzeniu płatności</strong>. Cofnięcie karty lub zamknięcie
+        okna bez zatwierdzenia pozostawi status nieopłacony.
+    </p>
+
+    <form method="POST" action="{{ url_for('simulate_payment_ok') }}" class="space-y-3">
+        <input type="hidden" name="ym" value="{{ ym }}">
+        <button type="submit"
+            class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl shadow">
+            ✅ Zatwierdź płatność BLIK ({{ "%.2f"|format(amount) }} zł)
+        </button>
+    </form>
+
+    <a href="{{ url_for('parent_dashboard', ym=ym) }}"
+        class="inline-block text-xs text-red-600 font-semibold underline mt-4">
+        ✕ Anuluj i wróć do panelu (bez opłacania)
+    </a>
+</div>
+{% endblock %}

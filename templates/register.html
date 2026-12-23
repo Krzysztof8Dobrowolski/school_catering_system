@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="max-w-md mx-auto bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+    <h1 class="text-xl font-bold mb-4">Rejestracja konta rodzica</h1>
+    <form method="POST" class="space-y-4">
+        <div>
+            <label class="block text-sm font-medium mb-1">Adres e-mail (na ten adres wyślemy rozliczenia i
+                powiadomienia)</label>
+            <input type="email" name="email" required class="w-full border rounded-lg px-3 py-2">
+        </div>
+        <div>
+            <label class="block text-sm font-medium mb-1">Hasło (minimum 6 znaków)</label>
+            <input type="password" name="password" minlength="6" required class="w-full border rounded-lg px-3 py-2">
+        </div>
+        <label
+            class="flex items-start gap-2.5 text-xs text-slate-700 bg-amber-50 p-3.5 rounded-lg border border-amber-300">
+            <input type="checkbox" name="rodo" required class="mt-0.5">
+            <span>
+                Akceptuję <a href="{{ url_for('terms') }}" target="_blank"
+                    class="underline font-bold text-emerald-800">Regulamin usługi</a> oraz zgodę na przetwarzanie danych
+                wyłącznie do rozliczeń obiadów przez firmę Zajazd (zero reklam).
+                <strong class="block mt-1.5 text-slate-900">
+                    Oświadczam, że zapoznałem(-am) się z zasadą płatności z góry: opłatę za dany miesiąc należy
+                    uregulować najpóźniej do 3. dnia tego miesiąca. W przypadku braku wpłaty po upływie 3 dni od 1. dnia
+                    miesiąca wydawanie obiadów dla dziecka zostaje automatycznie wstrzymane (zablokowane) do momentu
+                    zaksięgowania płatności.
+                </strong>
+            </span>
+        </label>
+        <button type="submit"
+            class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-2.5 rounded-lg">
+            Załóż konto i wyślij kod
+        </button>
+    </form>
+</div>
+{% endblock %}

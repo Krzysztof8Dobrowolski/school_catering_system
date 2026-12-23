@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="pl">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lista obiadów — {{ target_date.strftime('%d.%m.%Y') }}</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @page {
+            size: A4 portrait;
+            margin: 12mm;
+        }
+
+        @media print {
+            .no-print {
+                display: none !important;
+            }
+
+            body {
+                background: #ffffff !important;
+                color: #000000 !important;
+            }
+
+            .sheet {
+                box-shadow: none !important;
+                border: none !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                page-break-after: always;
+            }
+
+            .sheet:last-of-type {
+                page-break-after: auto;
+            }
+
+            tr {
+                break-inside: avoid;
+            }
+        }
+    </style>
+</head>
+
+<body class="bg-slate-100 text-black min-h-screen p-4">
+
+    <!-- Pasek akcji (znika przy drukowaniu / zapisywaniu do PDF) -->
+    <div
+        class="no-print max-w-4xl mx-auto mb-4 bg-white border border-slate-300 rounded-xl p-4 shadow-sm flex flex-wrap justify-between items-center gap-3">
+        <form method="GET" action="{{ url_for('wfo_print_list') }}"
+            class="flex flex-wrap items-center gap-2 text-xs sm:text-sm">
+            <label class="font-semibold">Data:</label>
+            <input type="date" name="date" value="{{ target_date.isoformat() }}" onchange="this.form.submit()"
+                class="border rounded-lg px-2 py-1">
+
+            <label class="font-semibold ml-2">Szkoła:</label>
+            <select name="school_id" onchange="this.form.submit()" class="border rounded-lg px-2 py-1 bg-white">
+                <option value="all" {% if selected_school_id=='all' %}selected{% endif %}>Wszystkie szkoły</option>
+                {% for sch in all_schools %}
+                <option value="{{ sch.id }}" {% if selected_school_id==sch.id|string %}selected{% endif %}>{{ sch.name
+                    }}</option>
+                {% endfor %}
+            </select>
+
+            <input type="hidden" name="include_absent" value="{{ '1' if include_absent else '0' }}">
+        </form>
+
+        <div class="flex flex-wrap items-center gap-2 text-xs sm:text-sm">
+            {% if include_absent %}
+            <a href="{{ url_for('wfo_print_list', date=target_date.isoformat(), school_id=selected_school_id, include_absent='0') }}"
+                class="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 font-semibold">
+                Ukryj odwołane
+            </a>
+            {% else %}
+            <a href="{{ url_for('wfo_print_list', date=target_date.isoformat(), school_id=selected_school_id, include_absent='1') }}"
+                class="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 font-semibold">
+                Pokaż też odwołane
+            </a>
+            {% endif %}
+
+            <a href="{{ url_for('wfo_export_csv', date=target_date.isoformat(), school_id=selected_school_id, include_absent='1' if include_absent else '0') }}"
+                class="bg-emerald-700 hover:bg-emerald-800 text-white font-bold px-3.5 py-1.5 rounded-lg">
+                📥 Pobierz CSV (LibreOffice)
+            </a>
+
+            <button type="button" onclick="window.print()"
+                class="bg-slate-900 hover:bg-black text-white font-bold px-4 py-1.5 rounded-lg">
+                🖨️ Drukuj / Zapisz PDF
+            </button>
+
+            <a href="{{ url_for('wfo_dashboard', list_date=target_date.isoformat(), school_id=selected_school_id) }}"
+                class="px-3 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 font-semibold">
+                ← Panel WFO
+            </a>
+        </div>
+    </div>
+
+    <!-- Arkusze A4 (każda szkoła na osobnej stronie przy wydruku) -->
+    <div class="max-w-4xl mx-auto space-y-6">
+        {% if target_date.weekday() >= 5 %}
+        <div class="sheet bg-white border border-slate-300 rounded-xl p-8 text-center">
+            <h1 class="text-xl font-bold mb-2">Lista obiadów — {{ target_date.strftime('%d.%m.%Y') }} ({{ weekday_name
+                }})</h1>
+            <p class="text-sm">Wybrany dzień to weekend — obiady nie są wydawane.</p>
+        </div>
+        {% else %}
+        {% for entry in daily.schools_lists %}
+        <section class="sheet bg-white border border-slate-300 rounded-xl p-6 shadow-sm">
+            <div class="border-b-2 border-black pb-3 mb-4 flex flex-wrap justify-between items-end gap-2">
+                <div>
+                    <div class="text-xs uppercase tracking-wide font-semibold">Zajazd — Lista wydawania obiadów (WFO)
+                    </div>
+                    <h1 class="text-2xl font-extrabold">{{ entry.school.name }}</h1>
+                    {% if entry.school.address %}
+                    <div class="text-xs">{{ entry.school.address }}</div>
+                    {% endif %}
+                </div>
+                <div class="text-right text-sm">
+                    <div class="font-extrabold text-base">{{ target_date.strftime('%d.%m.%Y') }} ({{ weekday_name }})
+                    </div>
+                    <div class="text-xs">Wygenerowano: {{ generated_at.strftime('%d.%m.%Y %H:%M') }}</div>
+                </div>
+            </div>
+
+            <div class="flex flex-wrap gap-4 text-xs font-bold mb-4">
+                <span>DO WYDANIA: {{ entry.active|length }}</span>
+                <span>NIE WYDAWAĆ (BRAK WPŁATY): {{ entry.blocked|length }}</span>
+                {% if include_absent %}
+                <span>NIE JEDZĄ (ODWOŁANE / WYCIECZKA): {{ entry.absent|length }}</span>
+                {% endif %}
+            </div>
+
+            <!-- 1. Uczniowie, którym WYDAJEMY obiad -->
+            <h2 class="text-sm font-extrabold uppercase mb-1.5">1. Wydać obiad ({{ entry.active|length }})</h2>
+            {% if entry.active %}
+            <table class="w-full text-xs border-collapse mb-5">
+                <thead>
+                    <tr class="bg-slate-200">
+                        <th class="border border-black px-2 py-1.5 w-10 text-center">Lp.</th>
+                        <th class="border border-black px-2 py-1.5 w-16 text-center">Klasa</th>
+                        <th class="border border-black px-2 py-1.5 text-left">Imię i nazwisko ucznia</th>
+                        <th class="border border-black px-2 py-1.5 w-20 text-center">Wydano</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in entry.active %}
+                    <tr>
+                        <td class="border border-black px-2 py-1.5 text-center">{{ loop.index }}</td>
+                        <td class="border border-black px-2 py-1.5 text-center font-bold">{{ row.class_norm }}</td>
+                        <td class="border border-black px-2 py-1.5 font-semibold">{{ row.child.full_name }}</td>
+                        <td class="border border-black px-2 py-1.5 text-center">
+                            <span class="inline-block w-4 h-4 border border-black align-middle"></span>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <p class="text-xs italic mb-5">Brak uczniów z aktywnym obiadem w tym dniu.</p>
+            {% endif %}
+
+            <!-- 2. Uczniowie ZABLOKOWANI -->
+            {% if entry.blocked %}
+            <h2 class="text-sm font-extrabold uppercase mb-1.5">2. NIE WYDAWAĆ — brak wpłaty ({{ entry.blocked|length
+                }})</h2>
+            <table class="w-full text-xs border-collapse mb-5">
+                <thead>
+                    <tr class="bg-slate-200">
+                        <th class="border border-black px-2 py-1.5 w-10 text-center">Lp.</th>
+                        <th class="border border-black px-2 py-1.5 w-16 text-center">Klasa</th>
+                        <th class="border border-black px-2 py-1.5 text-left">Imię i nazwisko ucznia</th>
+                        <th class="border border-black px-2 py-1.5 text-left">Powód</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in entry.blocked %}
+                    <tr>
+                        <td class="border border-black px-2 py-1.5 text-center">{{ loop.index }}</td>
+                        <td class="border border-black px-2 py-1.5 text-center font-bold">{{ row.class_norm }}</td>
+                        <td class="border border-black px-2 py-1.5 font-bold">{{ row.child.full_name }}</td>
+                        <td class="border border-black px-2 py-1.5">{{ row.reason }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% endif %}
+
+            <!-- 3. Uczniowie odwołani / na wycieczce -->
+            {% if include_absent and entry.absent %}
+            <h2 class="text-sm font-extrabold uppercase mb-1.5">3. Nie jedzą — odwołane / wycieczka ({{
+                entry.absent|length }})</h2>
+            <table class="w-full text-xs border-collapse">
+                <thead>
+                    <tr class="bg-slate-100">
+                        <th class="border border-black px-2 py-1.5 w-10 text-center">Lp.</th>
+                        <th class="border border-black px-2 py-1.5 w-16 text-center">Klasa</th>
+                        <th class="border border-black px-2 py-1.5 text-left">Imię i nazwisko ucznia</th>
+                        <th class="border border-black px-2 py-1.5 text-left">Powód</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in entry.absent %}
+                    <tr>
+                        <td class="border border-black px-2 py-1.5 text-center">{{ loop.index }}</td>
+                        <td class="border border-black px-2 py-1.5 text-center font-bold">{{ row.class_norm }}</td>
+                        <td class="border border-black px-2 py-1.5">{{ row.child.full_name }}</td>
+                        <td class="border border-black px-2 py-1.5">{{ row.reason }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% endif %}
+        </section>
+        {% else %}
+        <div class="sheet bg-white border border-slate-300 rounded-xl p-8 text-center text-sm">
+            Brak szkół do wyświetlenia.
+        </div>
+        {% endfor %}
+        {% endif %}
+    </div>
+
+</body>
+
+</html>

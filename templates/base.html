@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="pl">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Zajazd — Obiady Szkolne</title>
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+
+<body class="bg-slate-50 text-slate-800 min-h-screen">
+    <nav class="bg-emerald-700 text-white shadow print:hidden">
+        <div class="max-w-5xl mx-auto px-4 py-3 flex flex-wrap justify-between items-center gap-2">
+            <a href="/" class="font-bold text-lg tracking-tight">🍽️ Zajazd — Obiady Szkolne</a>
+            {% if current_user %}
+            <div class="flex items-center gap-3 text-xs sm:text-sm">
+                <span class="bg-emerald-800/80 px-2.5 py-1 rounded-full">
+                    {% if current_user.role == 'WFO' %}
+                    👑 Administrator (WFO)
+                    {% else %}
+                    👪 {{ current_user.email }}
+                    {% endif %}
+                </span>
+                <a href="{{ url_for('logout') }}"
+                    class="bg-emerald-900 hover:bg-slate-900 px-3 py-1.5 rounded font-semibold">Wyloguj</a>
+            </div>
+            {% endif %}
+        </div>
+    </nav>
+
+    <main class="max-w-5xl mx-auto px-4 py-6">
+        {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+        <div class="space-y-2 mb-6 print:hidden">
+            {% for category, msg in messages %}
+            <div class="p-3 rounded-lg text-sm font-medium
+                            {% if category == 'error' %}bg-red-100 text-red-800 border border-red-200
+                            {% elif category == 'success' %}bg-emerald-100 text-emerald-800 border border-emerald-200
+                            {% else %}bg-amber-100 text-amber-900 border border-amber-200{% endif %}">
+                {{ msg }}
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
+        {% endwith %}
+
+        {% block content %}{% endblock %}
+    </main>
+
+    <script>
+        (function () {
+            const meta = document.querySelector('meta[name="csrf-token"]');
+            if (!meta) return;
+            const token = meta.content;
+
+            function ensureToken(form) {
+                const method = (form.getAttribute('method') || 'GET').toUpperCase();
+                if (method !== 'POST') return;
+                if (form.querySelector('input[name="csrf_token"]')) return;
+                const input = document.createElement('input');
+                input.type = 'hidden';
+                input.name = 'csrf_token';
+                input.value = token;
+                form.appendChild(input);
+            }
+
+            document.querySelectorAll('form').forEach(ensureToken);
+            document.addEventListener('submit', function (e) {
+                if (e.target && e.target.tagName === 'FORM') ensureToken(e.target);
+            }, true);
+        })();
+    </script>
+</body>
+
+</html>

@@ -1,0 +1,448 @@
+{% extends "base.html" %}
+{% block content %}
+<div id="live-toast"
+    class="hidden fixed bottom-5 right-5 z-50 bg-slate-900 text-white text-xs sm:text-sm px-4 py-3 rounded-xl shadow-lg">
+</div>
+
+<div class="bg-amber-50 border border-amber-200 text-amber-900 p-4 rounded-xl mb-6 text-sm">
+    <strong>Zasada działania:</strong> Dni nauki szkolnej są domyślnie zaznaczone jako <strong>„JE”</strong>. Odwołania
+    zgłaszamy maksymalnie <strong>do godz. 22:00 dnia poprzedniego</strong>.
+    <strong>Opłatę za dany miesiąc należy uregulować do 3. dnia miesiąca — brak wpłaty powoduje automatyczną blokadę
+        obiadów od 4. dnia miesiąca.</strong>
+</div>
+
+{% if children_data %}
+<div
+    class="bg-white p-5 rounded-xl shadow-sm border-2 {% if ledger.is_paid %}border-emerald-300{% else %}border-red-400{% endif %} mb-6">
+    <div class="flex flex-wrap justify-between items-center gap-4 mb-4">
+        <div>
+            <h2 class="font-bold text-base">💳 Płatność i rozliczenie — {{ month_label }}</h2>
+            {% if ledger.is_paid %}
+            <span class="inline-block mt-1 bg-emerald-100 text-emerald-800 text-xs font-bold px-2.5 py-1 rounded-full">
+                ✅ OPŁACONO — obiady są aktywne
+            </span>
+            {% elif ledger.is_blocked_now %}
+            <span class="inline-block mt-1 bg-red-600 text-white text-xs font-bold px-2.5 py-1 rounded-full">
+                🚫 BLOKADA OBIADÓW — minął 3. dzień miesiąca bez pełnej wpłaty
+            </span>
+            {% else %}
+            <span class="inline-block mt-1 bg-amber-100 text-amber-900 text-xs font-bold px-2.5 py-1 rounded-full">
+                ⏳ OCZEKUJE NA WPŁATĘ (termin bez blokady: do 3. dnia miesiąca)
+            </span>
+            {% endif %}
+        </div>
+
+        {% if ledger.debt_current > 0 %}
+        <form method="POST" action="{{ url_for('start_payment') }}">
+            <input type="hidden" name="ym" value="{{ current_ym }}">
+            <button type="submit"
+                class="bg-red-600 hover:bg-red-700 text-white font-bold px-5 py-2.5 rounded-xl shadow text-sm">
+                💳 Zapłać teraz online: <span id="ledger-debt">{{ "%.2f"|format(ledger.debt_current) }}</span> zł (BLIK
+                / Przelew)
+            </button>
+        </form>
+        {% endif %}
+    </div>
+
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+        <div class="bg-slate-50 p-3 rounded-lg border">
+            <span class="text-xs text-slate-500 block">Wpłacono + saldo poprz.</span>
+            <span class="font-bold text-slate-800 text-base">{{ "%.2f"|format(ledger.available_current) }} zł</span>
+        </div>
+        <div class="bg-slate-50 p-3 rounded-lg border">
+            <span class="text-xs text-slate-500 block">Koszt w tym miesiącu</span>
+            <span class="font-bold text-slate-800 text-base"><span id="ledger-cost">{{
+                    "%.2f"|format(ledger.eaten_cost_current) }}</span> zł</span>
+        </div>
+        <div class="bg-emerald-50 p-3 rounded-lg border border-emerald-200">
+            <span class="text-xs text-emerald-800 block">Nadpłata na kolejny mies.</span>
+            <span class="font-bold text-emerald-700 text-base"><span id="ledger-surplus">{{
+                    "%.2f"|format(ledger.end_balance if ledger.end_balance > 0 else 0) }}</span> zł</span>
+        </div>
+        <div class="bg-blue-50 p-3 rounded-lg border border-blue-200">
+            <span class="text-xs text-blue-800 block">Do zapłaty za {{ ledger.next_month_name }}</span>
+            <span class="font-extrabold text-blue-700 text-base"><span id="ledger-next">{{
+                    "%.2f"|format(ledger.to_pay_next) }}</span> zł</span>
+        </div>
+    </div>
+
+    {% if ledger.to_pay_next > 0 %}
+    <div class="mt-3 pt-3 border-t flex flex-wrap justify-between items-center gap-2 text-xs text-slate-600">
+        <span>Możesz opłacić z góry kolejny miesiąc (<strong>{{ ledger.next_month_name }}</strong> po odliczeniu
+            nadpłaty):</span>
+        <form method="POST" action="{{ url_for('start_payment') }}">
+            <input type="hidden" name="ym" value="{{ ledger.next_ym }}">
+            <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-3 py-1.5 rounded-lg">
+                Opłać {{ ledger.next_month_name }} ({{ "%.2f"|format(ledger.to_pay_next) }} zł)
+            </button>
+        </form>
+    </div>
+    {% endif %}
+</div>
+{% endif %}
+
+<!-- KROKOWE DODAWANIE DZIECKA Z KAFELKAMI SZKÓŁ -->
+<div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 mb-6">
+    <div class="flex justify-between items-center mb-3">
+        <h2 class="font-bold text-base">➕ Przypisz dziecko do szkoły i obiadów</h2>
+        <span id="step-indicator" class="text-xs font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full">
+            Krok 1 z 3: Wybierz szkołę
+        </span>
+    </div>
+
+    <form id="add-child-form" method="POST" action="{{ url_for('add_child') }}"
+        onsubmit="const btn = this.querySelector('button[type=submit]'); btn.disabled = true; btn.textContent = 'Zapisywanie...';">
+        <input type="hidden" name="school_id" id="selected_school_id" required>
+
+        <div id="add-step-1">
+            <p class="text-xs text-slate-500 mb-3">Kliknij kafelek szkoły, do której uczęszcza dziecko:</p>
+            <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                {% for sch in schools %}
+                <button type="button" data-school-id="{{ sch.id }}" data-school-name="{{ sch.name }}"
+                    onclick="selectSchoolTile(this.dataset.schoolId, this.dataset.schoolName)"
+                    class="text-left p-4 rounded-xl border-2 border-slate-200 hover:border-emerald-500 hover:bg-emerald-50/60 transition group">
+                    <div class="text-xs text-emerald-700 font-bold mb-1">🏫 PLACÓWKA</div>
+                    <div class="font-bold text-slate-900 group-hover:text-emerald-800">{{ sch.name }}</div>
+                    {% if sch.address %}
+                    <div class="text-xs text-slate-500 mt-1">{{ sch.address }}</div>
+                    {% endif %}
+                </button>
+                {% else %}
+                <div class="col-span-3 text-sm text-red-600">Administrator nie dodał jeszcze żadnej szkoły do systemu.
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+
+        <div id="add-step-2" class="hidden space-y-4">
+            <div
+                class="flex flex-wrap items-center justify-between gap-2 bg-emerald-50 border border-emerald-200 p-3 rounded-lg">
+                <div class="text-sm">Wybrana szkoła: <strong id="chosen-school-label" class="text-emerald-900"></strong>
+                </div>
+                <button type="button" onclick="resetSchoolChoice()"
+                    class="text-xs font-bold text-slate-700 bg-white border px-3 py-1.5 rounded-lg hover:bg-slate-100">
+                    ← Zmień szkołę (cofnij wybór)
+                </button>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Imię i nazwisko dziecka</label>
+                    <input type="text" name="full_name" id="input_full_name" placeholder="np. Jan Kowalski"
+                        class="w-full border rounded-lg px-3 py-2 text-sm">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Klasa (np. 5C)</label>
+                    <input type="text" name="school_class" id="input_school_class" placeholder="np. 5C"
+                        class="w-full border rounded-lg px-3 py-2 text-sm uppercase">
+                </div>
+            </div>
+            <button type="button" onclick="goToConfirmStep()"
+                class="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-4 py-2 rounded-lg text-sm">
+                Dalej: Sprawdź dane przed zapisem →
+            </button>
+        </div>
+
+        <div id="add-step-3" class="hidden space-y-4">
+            <div class="bg-blue-50 border border-blue-200 p-4 rounded-xl text-sm text-slate-800 space-y-1">
+                <div class="font-bold text-blue-900 mb-1">🔍 Upewnij się, że wprowadzone dane są poprawne:</div>
+                <div>• Szkoła: <strong id="confirm-school"></strong></div>
+                <div>• Klasa: <strong id="confirm-class"></strong></div>
+                <div>• Imię i nazwisko dziecka: <strong id="confirm-name"></strong></div>
+                <div class="text-xs text-slate-600 pt-1">Start obiadów: <strong>{{ next_start.strftime('%d.%m.%Y')
+                        }}</strong></div>
+            </div>
+            <div class="flex flex-wrap gap-2">
+                <button type="submit"
+                    class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-5 py-2.5 rounded-lg text-sm shadow">
+                    ✅ Dane są poprawne — Zapisz dziecko
+                </button>
+                <button type="button" onclick="backToEditStep()"
+                    class="bg-slate-200 hover:bg-slate-300 text-slate-800 font-semibold px-4 py-2.5 rounded-lg text-sm">
+                    ← Wróć i popraw klasę lub imię
+                </button>
+            </div>
+        </div>
+    </form>
+</div>
+
+<!-- PLANOWANIE DŁUŻSZEJ NIEOBECNOŚCI -->
+{% if children_data %}
+<div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 mb-6">
+    <h2 class="font-bold text-base mb-1">🗓️ Zaplanuj dłuższą nieobecność (odwołaj wiele dni naraz)</h2>
+    <p class="text-xs text-slate-500 mb-3">Wybierz zakres dat (np. tydzień choroby lub wyjazdu). System uwzględni zasadę
+        godz. 22:00 dnia poprzedniego.</p>
+    <form method="POST" action="{{ url_for('bulk_absence') }}" class="grid grid-cols-1 sm:grid-cols-5 gap-3 items-end">
+        <input type="hidden" name="ym" value="{{ current_ym }}">
+        <div>
+            <label class="block text-xs text-slate-500 mb-1">Dziecko</label>
+            <select name="child_id" required class="w-full border rounded-lg px-3 py-2 text-sm bg-white">
+                {% for item in children_data %}
+                <option value="{{ item.child.id }}">{{ item.child.full_name }} (kl. {{ item.child.school_class }})
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+        <div>
+            <label class="block text-xs text-slate-500 mb-1">Od dnia (włącznie)</label>
+            <input type="date" name="date_from" required class="w-full border rounded-lg px-3 py-2 text-sm">
+        </div>
+        <div>
+            <label class="block text-xs text-slate-500 mb-1">Do dnia (włącznie)</label>
+            <input type="date" name="date_to" required class="w-full border rounded-lg px-3 py-2 text-sm">
+        </div>
+        <div>
+            <label class="block text-xs text-slate-500 mb-1">Działanie</label>
+            <select name="action" class="w-full border rounded-lg px-3 py-2 text-sm bg-white">
+                <option value="cancel">Odwołaj obiady (NIE JE)</option>
+                <option value="restore">Przywróć obiady (JE)</option>
+            </select>
+        </div>
+        <button type="submit"
+            class="bg-slate-800 hover:bg-slate-900 text-white font-semibold rounded-lg px-4 py-2 text-sm">
+            Zastosuj dla zakresu
+        </button>
+    </form>
+</div>
+{% endif %}
+
+<!-- KALENDARZE DZIECI -->
+{% for item in children_data %}
+<div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 mb-6" id="child-card-{{ item.child.id }}">
+    <div class="flex flex-wrap justify-between items-start gap-3 mb-4 pb-3 border-b">
+        <div>
+            <div class="flex flex-wrap items-center gap-2">
+                <h3 class="font-bold text-lg text-slate-900">{{ item.child.full_name }}</h3>
+                <span
+                    class="bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-bold px-2.5 py-0.5 rounded-full">
+                    🏫 {{ item.child.school.name }} • kl. {{ item.child.school_class }}
+                </span>
+            </div>
+            <p class="text-xs text-slate-500 mt-1">
+                Aktywne od: {{ item.child.start_date.strftime('%d.%m.%Y') }}
+                {% if item.remaining_edits > 0 %}
+                • <button type="button" onclick="toggleEditBox({{ item.child.id }})"
+                    class="text-blue-700 font-semibold underline hover:text-blue-900">
+                    ✏️ Popraw imię, szkołę lub klasę (pozostało poprawek: {{ item.remaining_edits }})
+                </button>
+                {% else %}
+                • <span class="text-slate-400">Limit samodzielnych poprawek wykorzystany (kontakt z Zajazdem)</span>
+                {% endif %}
+            </p>
+        </div>
+
+        <div class="text-right">
+            <span class="text-xs text-slate-500 block">{{ month_label }} ({{ "%.2f"|format(month_price) }}
+                zł/obiad)</span>
+            <span class="font-bold text-emerald-700 text-base">
+                <span id="child-count-{{ item.child.id }}">{{ item.eaten_count }}</span> obiadów =
+                <span id="child-cost-{{ item.child.id }}">{{ "%.2f"|format(item.estimated_cost) }}</span> zł
+            </span>
+        </div>
+    </div>
+
+    {% if item.remaining_edits > 0 %}
+    <div id="edit-box-{{ item.child.id }}" class="hidden bg-slate-50 border border-slate-300 rounded-xl p-4 mb-4">
+        <div class="text-xs text-slate-700 mb-2">
+            <strong>Korekta danych dziecka</strong> (każda zmiana jest rejestrowana dla kuchni; usunięcie dziecka jest
+            zablokowane):
+        </div>
+        <form method="POST" action="{{ url_for('edit_child') }}"
+            onsubmit="return confirm('Czy na pewno zapisać poprawione dane dziecka? Wykorzystasz 1 z {{ max_edits }} dostępnych poprawek.');"
+            class="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end">
+            <input type="hidden" name="child_id" value="{{ item.child.id }}">
+            <input type="hidden" name="ym" value="{{ current_ym }}">
+            <div>
+                <label class="block text-[11px] text-slate-500 mb-1">Imię i nazwisko</label>
+                <input type="text" name="full_name" value="{{ item.child.full_name }}" required
+                    class="w-full border rounded-lg px-2.5 py-1.5 text-xs bg-white">
+            </div>
+            <div>
+                <label class="block text-[11px] text-slate-500 mb-1">Szkoła</label>
+                <select name="school_id" class="w-full border rounded-lg px-2.5 py-1.5 text-xs bg-white">
+                    {% for sch in schools %}
+                    <option value="{{ sch.id }}" {% if sch.id==item.child.school_id %}selected{% endif %}>{{ sch.name }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div>
+                <label class="block text-[11px] text-slate-500 mb-1">Klasa</label>
+                <input type="text" name="school_class" value="{{ item.child.school_class }}" required
+                    class="w-full border rounded-lg px-2.5 py-1.5 text-xs bg-white uppercase">
+            </div>
+            <div class="flex gap-1.5">
+                <button type="submit"
+                    class="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-semibold py-1.5 px-3 rounded-lg text-xs">Zapisz
+                    poprawkę</button>
+                <button type="button" onclick="toggleEditBox({{ item.child.id }})"
+                    class="bg-slate-200 hover:bg-slate-300 text-slate-700 py-1.5 px-2.5 rounded-lg text-xs">Anuluj</button>
+            </div>
+        </form>
+    </div>
+    {% endif %}
+
+    <div class="flex justify-between items-center bg-slate-100 px-3 py-2 rounded-xl mb-3">
+        <a href="{{ url_for('parent_dashboard', ym=prev_ym) }}#child-card-{{ item.child.id }}"
+            class="px-3 py-1 rounded-lg bg-white hover:bg-slate-50 shadow-sm text-xs sm:text-sm font-semibold text-slate-700">
+            ← Poprzedni miesiąc
+        </a>
+        <div class="text-center">
+            <span class="text-sm sm:text-base font-extrabold text-slate-900">{{ month_label }}</span>
+        </div>
+        <a href="{{ url_for('parent_dashboard', ym=next_ym) }}#child-card-{{ item.child.id }}"
+            class="px-3 py-1 rounded-lg bg-white hover:bg-slate-50 shadow-sm text-xs sm:text-sm font-semibold text-slate-700">
+            Następny miesiąc →
+        </a>
+    </div>
+
+    <div class="grid grid-cols-7 gap-1.5 text-center text-xs font-semibold text-slate-500 mb-2">
+        <div>Pon</div>
+        <div>Wt</div>
+        <div>Śr</div>
+        <div>Czw</div>
+        <div>Pt</div>
+        <div class="text-slate-400">Sob</div>
+        <div class="text-slate-400">Nd</div>
+    </div>
+
+    <div class="space-y-1.5">
+        {% for week in item.weeks %}
+        <div class="grid grid-cols-7 gap-1.5">
+            {% for day in week %}
+            {% if not day.in_month %}
+            <div class="h-16 rounded-lg bg-slate-50"></div>
+            {% elif day.is_holiday %}
+            <div title="{{ day.holiday_desc }}"
+                class="h-16 rounded-lg bg-sky-100 text-sky-900 border border-sky-200 flex flex-col items-center justify-center text-xs px-1 text-center overflow-hidden">
+                <span class="font-bold">{{ day.day_num }}</span>
+                <span class="text-[9px] leading-tight font-bold">WOLNE</span>
+                <span class="text-[8px] leading-tight text-sky-700 truncate w-full">{{ day.holiday_desc }}</span>
+            </div>
+            {% elif day.is_weekend or day.is_before_start %}
+            <div class="h-16 rounded-lg bg-slate-100 text-slate-400 flex flex-col items-center justify-center text-xs">
+                <span>{{ day.day_num }}</span>
+                <span class="text-[10px]">—</span>
+            </div>
+            {% else %}
+            <button type="button" {% if not day.can_edit %}disabled{% else %}
+                onclick="toggleMealInstant(this, {{ item.child.id }}, '{{ day.date.isoformat() }}', '{{ current_ym }}')"
+                {% endif %} class="w-full h-16 rounded-lg flex flex-col items-center justify-center text-xs font-semibold transition px-0.5
+                        {% if day.is_blocked %}
+                            bg-red-600 text-white border border-red-700
+                        {% elif day.is_eating %}
+                            bg-emerald-100 text-emerald-900 border border-emerald-300 {% if day.can_edit %}hover:bg-emerald-200{% endif %}
+                        {% else %}
+                            bg-red-100 text-red-800 border border-red-300 {% if day.can_edit %}hover:bg-red-200{% endif %}
+                        {% endif %}
+                        {% if not day.can_edit %}opacity-75 cursor-not-allowed{% endif %}">
+                <span>{{ day.day_num }}</span>
+                <span class="meal-label text-[9px] leading-tight">
+                    {% if day.is_blocked %}BLOKADA{% elif day.is_eating %}JE{% else %}ODWOŁANY{% endif %}
+                    {% if not day.can_edit %}🔒{% endif %}
+                </span>
+            </button>
+            {% endif %}
+            {% endfor %}
+        </div>
+        {% endfor %}
+    </div>
+</div>
+{% endfor %}
+
+<script>
+    function selectSchoolTile(schoolId, schoolName) {
+        document.getElementById('selected_school_id').value = schoolId;
+        document.getElementById('chosen-school-label').textContent = schoolName;
+        document.getElementById('confirm-school').textContent = schoolName;
+        document.getElementById('add-step-1').classList.add('hidden');
+        document.getElementById('add-step-2').classList.remove('hidden');
+        document.getElementById('add-step-3').classList.add('hidden');
+        document.getElementById('step-indicator').textContent = 'Krok 2 z 3: Wpisz dane dziecka i klasę';
+    }
+    function resetSchoolChoice() {
+        document.getElementById('selected_school_id').value = '';
+        document.getElementById('add-step-1').classList.remove('hidden');
+        document.getElementById('add-step-2').classList.add('hidden');
+        document.getElementById('add-step-3').classList.add('hidden');
+        document.getElementById('step-indicator').textContent = 'Krok 1 z 3: Wybierz szkołę';
+    }
+    function goToConfirmStep() {
+        const name = document.getElementById('input_full_name').value.trim();
+        const cls = document.getElementById('input_school_class').value.trim().toUpperCase();
+        if (name.split(/\s+/).length < 2) { alert('Wpisz pełne imię i nazwisko dziecka (co najmniej dwa wyrazy).'); return; }
+        if (!cls) { alert('Wpisz klasę dziecka (np. 5C).'); return; }
+        document.getElementById('confirm-name').textContent = name;
+        document.getElementById('confirm-class').textContent = cls;
+        document.getElementById('add-step-2').classList.add('hidden');
+        document.getElementById('add-step-3').classList.remove('hidden');
+        document.getElementById('step-indicator').textContent = 'Krok 3 z 3: Potwierdź poprawność';
+    }
+    function backToEditStep() {
+        document.getElementById('add-step-3').classList.add('hidden');
+        document.getElementById('add-step-2').classList.remove('hidden');
+        document.getElementById('step-indicator').textContent = 'Krok 2 z 3: Wpisz dane dziecka i klasę';
+    }
+    function toggleEditBox(childId) {
+        document.getElementById('edit-box-' + childId).classList.toggle('hidden');
+    }
+    function showToast(text, isError = false) {
+        const toast = document.getElementById('live-toast');
+        toast.textContent = text;
+        toast.className = 'fixed bottom-5 right-5 z-50 text-xs sm:text-sm px-4 py-3 rounded-xl shadow-lg ' +
+            (isError ? 'bg-red-700 text-white' : 'bg-slate-900 text-white');
+        toast.classList.remove('hidden');
+        clearTimeout(window._toastTimer);
+        window._toastTimer = setTimeout(() => toast.classList.add('hidden'), 2800);
+    }
+    async function toggleMealInstant(btn, childId, mealDate, ym) {
+        btn.disabled = true;
+        try {
+            const res = await fetch('{{ url_for("toggle_meal_ajax") }}', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': document.querySelector('meta[name="csrf-token"]').content
+                },
+                body: JSON.stringify({ child_id: childId, meal_date: mealDate, ym: ym })
+            });
+            const data = await res.json();
+            if (!data.ok) { showToast(data.error || 'Nie można zmienić tego dnia.', true); return; }
+            if (data.status_changed) { window.location.reload(); return; }
+
+            const label = btn.querySelector('.meal-label');
+            btn.classList.remove(
+                'bg-emerald-100', 'text-emerald-900', 'border-emerald-300', 'hover:bg-emerald-200',
+                'bg-red-100', 'text-red-800', 'border-red-300', 'hover:bg-red-200',
+                'bg-red-600', 'text-white', 'border-red-700'
+            );
+            if (data.is_blocked) {
+                btn.classList.add('bg-red-600', 'text-white', 'border-red-700');
+                label.textContent = 'BLOKADA';
+            } else if (data.is_eating) {
+                btn.classList.add('bg-emerald-100', 'text-emerald-900', 'border-emerald-300', 'hover:bg-emerald-200');
+                label.textContent = 'JE';
+            } else {
+                btn.classList.add('bg-red-100', 'text-red-800', 'border-red-300', 'hover:bg-red-200');
+                label.textContent = 'ODWOŁANY';
+            }
+            const countEl = document.getElementById('child-count-' + childId);
+            const costEl = document.getElementById('child-cost-' + childId);
+            if (countEl) countEl.textContent = data.eaten_count;
+            if (costEl) costEl.textContent = data.estimated_cost;
+            const lCost = document.getElementById('ledger-cost');
+            const lSurplus = document.getElementById('ledger-surplus');
+            const lDebt = document.getElementById('ledger-debt');
+            const lNext = document.getElementById('ledger-next');
+            if (lCost) lCost.textContent = data.eaten_cost_current;
+            if (lSurplus) lSurplus.textContent = data.end_balance;
+            if (lDebt) lDebt.textContent = data.debt_current;
+            if (lNext) lNext.textContent = data.to_pay_next;
+            showToast(data.message);
+        } catch (e) {
+            showToast('Błąd połączenia z serwerem.', true);
+        } finally {
+            btn.disabled = false;
+        }
+    }
+</script>
+{% endblock %}
