@@ -5,7 +5,13 @@ Aplikacja webowa (MVP) dla firm cateringowych obsługujących szkoły. Zastępuj
 > **Uwaga:** Jest to projekt koncepcyjny / demo wdrożeniowe stworzone do celów portfolio. W trybie lokalnym (`FLASK_DEBUG=1`) korzysta z symulatora płatności i testowych kont demo.
 
 ---
+## Demo wideo
 
+Kliknij miniaturkę poniżej, aby obejrzeć krótką prezentację działania aplikacji (rodzic + panel WFO):
+
+[![Obejrzyj demo aplikacji Zajazd](https://youtu.be/OVw3vfnP7Jw/maxresdefault.jpg)](https://youtu.be/OVw3vfnP7Jw)
+
+---
 ## Problem biznesowy
 
 Firmy cateringowe dowożące obiady do wielu szkół mierzą się codziennie z tymi samymi problemami:
@@ -69,4 +75,4 @@ Firmy cateringowe dowożące obiady do wielu szkół mierzą się codziennie z t
 1. Sklonuj repozytorium i wejdź do folderu projektu:
    ```bash
    git clone [https://github.com/TWOJ_LOGIN/school-catering-system.git](https://github.com/TWOJ_LOGIN/school-catering-system.git)
-   cd school-catering-system
+   cd school-catering-system   bn 
