@@ -9,7 +9,7 @@ Aplikacja webowa (MVP) dla firm cateringowych obsługujących szkoły. Zastępuj
 
 Kliknij miniaturkę poniżej, aby obejrzeć krótką prezentację działania aplikacji (rodzic + panel WFO):
 
-[![Obejrzyj demo aplikacji Zajazd](https://img.youtube.com/vi/OVw3vfnP7Jw/hqdefault.jpg)](https://youtu.be/OVw3vfnP7J)
+[![Obejrzyj demo aplikacji Zajazd](https://img.youtube.com/vi/OVw3vfnP7Jw/hqdefault.jpg)](https://youtu.be/OVw3vfnP7Jw)
 ---
 ## Problem biznesowy
 
